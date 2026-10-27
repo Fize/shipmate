@@ -368,5 +368,233 @@ class ProfilesTest(unittest.TestCase):
         self.run_check(ledger, 1)
 
 
+def impact_decision(profile="light"):
+    result = {
+        "policy_version": 2,
+        "rationale": "Inspected scope, consumers, failure impact and verification",
+        "evidence": ["scope.md:1", "src/example.py:1"],
+        "risk_checks": {key: {"level": "low"} for key in steps.PROFILE_RISK_CHECKS},
+        "light_eligibility": {key: True for key in steps.LIGHT_ELIGIBILITY},
+    }
+    if profile != "light":
+        result["risk_checks"]["concurrency"] = {
+            "level": "medium" if profile == "standard" else "high",
+            "impact": "Local view race" if profile == "standard" else "Cross-session persisted ownership corruption",
+            "controls": "Bounded request ownership test and cancellation" if profile == "standard" else "Isolation and recovery tests; independent reviews",
+            "evidence": ["src/example.py:10"],
+        }
+    return result
+
+
+def impact_fixture(profile="light"):
+    ledger = fixture(profile)
+    ledger["work_item"]["profile_decision"] = impact_decision(profile)
+    ledger["events"][0]["profile_decision"] = impact_decision(profile)
+    return ledger
+
+
+class ImpactPolicyTest(unittest.TestCase):
+    run_check = ProfilesTest.run_check
+
+    def test_impact_profiles_cli_and_index(self):
+        for profile in steps.PROFILE_FLOWS:
+            ledger = impact_fixture(profile)
+            self.run_check(ledger)
+            with tempfile.TemporaryDirectory() as directory:
+                path = pathlib.Path(directory) / "ledger.json"
+                path.write_text(json.dumps(ledger), encoding="utf-8")
+                for command in ("check-ledger", "check-coverage"):
+                    result = subprocess.run([sys.executable, validator.__file__, command, str(path)],
+                                            capture_output=True, text=True, check=False)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                summary = index_workflow.summarize(str(path), "test")
+                self.assertEqual(2, summary["profile_policy_version"])
+                self.assertEqual(profile, summary["initial_execution_profile"])
+                self.assertEqual(profile, summary["execution_profile"])
+                self.assertIsNone(summary["progress_error"])
+                self.assertEqual("done", summary["state"])
+
+    def test_each_domain_uses_impact_not_presence(self):
+        for domain in sorted(steps.PROFILE_RISK_CHECKS):
+            for level, minimum in (("medium", "standard"), ("high", "strict")):
+                with self.subTest(domain=domain, level=level):
+                    decision = impact_decision()
+                    decision["risk_checks"][domain] = dict(
+                        impact_decision(minimum)["risk_checks"]["concurrency"], level=level)
+                    self.assertEqual(minimum, steps.minimum_execution_profile(decision))
+                    ledger = impact_fixture(minimum)
+                    ledger["work_item"]["profile_decision"] = copy.deepcopy(decision)
+                    ledger["events"][0]["profile_decision"] = copy.deepcopy(decision)
+                    self.run_check(ledger)
+                    for lower in (("light",) if level == "medium" else ("light", "standard")):
+                        self.assertTrue(steps.profile_decision_errors(lower, decision))
+                        decision["profile_override"] = {"reason": "User asked for less review", "evidence": ["chat:1"]}
+                        self.assertTrue(steps.profile_decision_errors(lower, decision))
+                        decision.pop("profile_override")
+
+    def test_unjustified_extra_gates_rejected(self):
+        for profile in ("standard", "strict"):
+            ledger = impact_fixture(profile)
+            shared = impact_decision()
+            ledger["work_item"]["profile_decision"] = shared
+            ledger["events"][0]["profile_decision"] = copy.deepcopy(shared)
+            self.run_check(ledger, 1)
+            shared["profile_override"] = {"reason": "User explicitly requested independent review", "evidence": ["chat:2"]}
+            ledger["events"][0]["profile_decision"] = copy.deepcopy(shared)
+            self.run_check(ledger)
+            for invalid in (None, {}, "review", {"reason": "", "evidence": ["chat:2"]},
+                            {"reason": "Requested", "evidence": []}):
+                broken = copy.deepcopy(ledger)
+                broken["work_item"]["profile_decision"]["profile_override"] = invalid
+                self.run_check(broken, 1)
+
+    def test_low_risk_verification_gap_enters_standard(self):
+        decision = impact_decision()
+        decision["light_eligibility"]["direct_verification"] = False
+        decision["rationale"] = "Acceptance clear; independent review needed for an inspected verification gap"
+        self.assertEqual("standard", steps.minimum_execution_profile(decision))
+        ledger = impact_fixture("standard")
+        ledger["work_item"]["profile_decision"] = decision
+        ledger["events"][0]["profile_decision"] = copy.deepcopy(decision)
+        self.run_check(ledger)
+        self.assertTrue(steps.profile_decision_errors("light", decision))
+
+    def test_unknown_or_unsupported_admission_fails_closed(self):
+        mutations = [
+            lambda d: d["risk_checks"].pop("security"),
+            lambda d: d["risk_checks"].update(typo={"level": "low"}),
+            lambda d: d["risk_checks"]["security"].update(level="unknown"),
+            lambda d: d["risk_checks"]["security"].update(level=True),
+            lambda d: d["risk_checks"]["security"].update(present=False),
+            lambda d: d["risk_checks"]["security"].update(evidence=[]),
+            lambda d: d.update(evidence=[]),
+            lambda d: d.pop("light_eligibility"),
+            lambda d: d["light_eligibility"].update(reversible=1),
+            lambda d: d["light_eligibility"].pop("bounded_impact"),
+        ]
+        for mutate in mutations:
+            ledger = impact_fixture()
+            mutate(ledger["work_item"]["profile_decision"])
+            self.run_check(ledger, 1)
+            progress = steps.derive_step_progress(ledger["events"], ledger["work_item"], 2)
+            self.assertIn("error", progress)
+            self.assertEqual([], progress["completed"])
+        for profile in ("standard", "strict"):
+            for key, value in (("impact", ""), ("controls", None), ("evidence", [])):
+                ledger = impact_fixture(profile)
+                ledger["work_item"]["profile_decision"]["risk_checks"]["concurrency"][key] = value
+                self.run_check(ledger, 1)
+
+    def test_policy_versions_are_explicit_and_immutable(self):
+        for value in (None, True, 2.0, "2", 0, 3):
+            ledger = impact_fixture()
+            ledger["work_item"]["profile_decision"]["policy_version"] = value
+            self.run_check(ledger, 1)
+        ledger = impact_fixture()
+        ledger["events"][0]["profile_decision"] = decision("light")
+        self.run_check(ledger, 1)
+        # An explicit original-policy marker remains compatible with old evidence.
+        ledger = fixture()
+        ledger["work_item"]["profile_decision"]["policy_version"] = 1
+        ledger["events"][0]["profile_decision"]["policy_version"] = 1
+        self.run_check(ledger)
+        ledger = impact_fixture()
+        for dec in (ledger["work_item"]["profile_decision"], ledger["events"][0]["profile_decision"]):
+            dec.pop("policy_version")
+        self.run_check(ledger, 1)  # Graded fields cannot masquerade as original-policy checks.
+
+    def test_upgrade_keeps_policy_and_actual_review_gates(self):
+        for target in ("standard", "strict"):
+            ledger = impact_fixture(target)
+            initial = impact_fixture()["events"][0]
+            upgrade = {"from": "active", "to": "active", "reason": "profile-upgrade",
+                       "execution_profile": target, "change_revision": 0,
+                       "profile_upgrade": {"from": "light", "to": target, "reason": "Inspected wider impact",
+                                           "evidence": ["src/example.py:10"], "decision": impact_decision(target)}}
+            ledger["events"][:1] = [initial, upgrade]
+            self.run_check(ledger)
+            with tempfile.TemporaryDirectory() as directory:
+                path = pathlib.Path(directory) / "ledger.json"
+                path.write_text(json.dumps(ledger), encoding="utf-8")
+                summary = index_workflow.summarize(str(path), "test")
+                self.assertEqual("light", summary["initial_execution_profile"])
+                self.assertEqual(target, summary["execution_profile"])
+                self.assertEqual("Inspected wider impact", summary["profile_upgrades"][0]["reason"])
+            mixed = copy.deepcopy(ledger)
+            mixed["events"][1]["profile_upgrade"]["decision"] = decision(target)
+            self.run_check(mixed, 1)
+            missing = copy.deepcopy(ledger)
+            missing["events"][-1]["evidence"].pop("review")
+            missing["events"][-1]["step"].remove("review")
+            self.run_check(missing, 1)
+
+    def test_current_evidence_and_p1_guards_still_apply(self):
+        for profile in steps.PROFILE_FLOWS:
+            ledger = impact_fixture(profile)
+            verify_event = next(e for e in ledger["events"] if "verify" in e.get("evidence", {}))
+            verify_event["evidence"]["verify"]["revision"] = 0
+            self.run_check(ledger, 1)
+        for profile in ("standard", "strict"):
+            ledger = impact_fixture(profile)
+            ledger["events"][-1]["evidence"]["review"]["p1"] = True
+            self.run_check(ledger, 1)
+        ledger = impact_fixture("strict")
+        del ledger["events"][-1]["evidence"]["review"]["reports"]["indep:security"]
+        self.run_check(ledger, 1)
+        ledger = impact_fixture("standard")
+        ledger["events"][-1]["evidence"]["review"]["requires_adjudication"] = True
+        self.run_check(ledger, 1)
+
+    def test_index_reports_invalid_history_or_decision_without_crashing(self):
+        for invalid_decision in ([], ["invalid"], "invalid", None):
+            ledger = impact_fixture()
+            ledger["work_item"]["profile_decision"] = invalid_decision
+            with tempfile.TemporaryDirectory() as directory:
+                path = pathlib.Path(directory) / "ledger.json"
+                path.write_text(json.dumps(ledger), encoding="utf-8")
+                summary = index_workflow.summarize(str(path), "test")
+                self.assertIsNotNone(summary["progress_error"])
+                self.assertEqual([], summary["steps"])
+        ledger = impact_fixture()
+        ledger["events"][0]["profile_decision"]["risk_checks"]["security"]["level"] = "unknown"
+        self.run_check(ledger, 1)
+        progress = steps.derive_step_progress(ledger["events"], ledger["work_item"], 2)
+        self.assertIn("error", progress)
+        self.assertEqual([], progress["completed"])
+
+    def test_policy_two_repair_retains_current_revision_review(self):
+        for profile in ("standard", "strict"):
+            ledger = impact_fixture(profile)
+            failure = copy.deepcopy(ledger["events"][-1])
+            failure.update(to="needs_fix", step=["review"] + (["judge"] if profile == "strict" else []),
+                           evidence={"review": evidence("review", 1, profile, "fail")})
+            if profile == "strict":
+                failure["evidence"]["judge"] = evidence("judge", 1, profile, "fail")
+                failure["evidence"]["judge"]["p1"] = True
+            fix_steps = ["fix", "verify", "diff-check"]
+            fixed = {"from": "needs_fix", "to": "reviewing", "execution_profile": profile,
+                     "change_revision": 2, "reviewers": ledger["events"][1]["reviewers"],
+                     "step": fix_steps, "evidence": {s: evidence(s, 2, profile) for s in fix_steps}}
+            final_steps = ["review", "validate"] if profile == "standard" else ["rejudge", "final-evaluate", "validate"]
+            final = {"from": "reviewing", "to": "done", "execution_profile": profile,
+                     "change_revision": 2, "step": final_steps,
+                     "evidence": {s: evidence(s, 2, profile) for s in final_steps}}
+            ledger["events"][-1:] = [failure, fixed, final]
+            ledger["work_item"]["change_revision"] = 2
+            self.run_check(ledger)
+            final["evidence"][final_steps[0]]["revision"] = 1
+            self.run_check(ledger, 1)
+
+    def test_critical_uncertainty_cannot_be_hidden_as_light(self):
+        decision = impact_decision()
+        decision["risk_checks"]["uncertainty"] = {
+            "level": "high", "impact": "Recovery impact remains critically uncertain after inspection",
+            "controls": "Bound execution, investigate before acceptance; strict independent review",
+            "evidence": ["investigation.txt:9"]}
+        self.assertEqual("strict", steps.minimum_execution_profile(decision))
+        self.assertTrue(steps.profile_decision_errors("light", decision))
+        self.assertEqual([], steps.profile_decision_errors("strict", decision))
+
+
 if __name__ == "__main__":
     unittest.main()

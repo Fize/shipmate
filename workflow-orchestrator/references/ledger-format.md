@@ -47,16 +47,49 @@ How the scripts use this layout:
 
 ## Schema version 2 (new work)
 
-New ledgers put `"schema_version": 2` **only at the root** beside `work_item` and `events`.
+New ledgers put `"schema_version": 2` **only at the root** beside `work_item` and `events`,
+and `"policy_version": 2` inside every `profile_decision`. Schema version defines the event/gate
+format; decision policy version defines risk admission. The policy version stays fixed throughout
+a work item. Absent/explicit policy 1 preserves the original boolean-risk admission; do not migrate
+old records. See [execution-profiles.md](execution-profiles.md) for both supported policies.
 Unknown/non-integer versions and a second version inside work_item are rejected. No-version and
 explicit version 1 ledgers retain the legacy sections below; no automatic migration is performed.
 
 | Required work_item field | Type | Meaning |
 |---|---|---|
 | `execution_profile` | light / standard / strict | Sole v2 gate selector; routing.tier, if retained, is informational |
-| `profile_decision` | object | Final rationale, evidence and complete fixed risk checks; see [execution-profiles.md](execution-profiles.md) |
+| `profile_decision` | object | Final policy version, rationale, shared evidence, complete impact checks and eligibility; see [execution-profiles.md](execution-profiles.md) |
 | `change_revision` | non-negative integer | Final revision, matching the last event |
 | `routing` (code work) | object | scenario, phase, method, architecture_required, required, used, handoffs |
+
+A compact policy-2 admission example (all fixed domains are still inspected):
+
+```json
+{
+  "policy_version": 2,
+  "rationale": "Local view change; existing data and authority boundaries unchanged",
+  "evidence": ["source-inspection.txt", "scope.diff"],
+  "risk_checks": {
+    "security": {"level": "low"}, "funds": {"level": "low"},
+    "sensitive_data": {"level": "low"}, "migration": {"level": "low"},
+    "concurrency": {"level": "low"}, "transactions": {"level": "low"},
+    "retry_behavior": {"level": "low"}, "public_contract": {"level": "low"},
+    "runtime_dependencies": {"level": "low"}, "production_behavior": {"level": "low"},
+    "external_side_effects": {"level": "low"}, "irreversible": {"level": "low"},
+    "large_blast_radius": {"level": "low"}, "uncertainty": {"level": "low"}
+  },
+  "light_eligibility": {
+    "clear_acceptance": true, "bounded_impact": true,
+    "direct_verification": true, "reversible": true
+  }
+}
+```
+
+This decision selects light. Medium/high entries additionally require impact, controls and source
+evidence; choosing above the calculated minimum requires `profile_override` reason and evidence.
+The existing index exposes `profile_policy_version`, `initial_execution_profile`, final
+`execution_profile`, `profile_reason` and `profile_upgrades` for comparisons; it does not enforce
+any target proportion. Historical records stay unchanged.
 
 Light/standard may record routing directly with empty required/used arrays and an empty handoffs
 object. Strict requires completed scenario-standards, coding-tactics and qa-suite handoffs;

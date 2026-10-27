@@ -138,8 +138,70 @@ def v2_event_steps(ev):
     return named
 
 
+def decision_policy_version(decision):
+    """An absent marker keeps existing schema-v2 decisions on their original policy."""
+    version = decision.get("policy_version", 1) if isinstance(decision, dict) else None
+    if type(version) is not int or version not in (1, 2):
+        raise ValueError("profile_decision.policy_version must be integer 1 or 2")
+    return version
+
+
+def minimum_execution_profile(decision):
+    """Compute policy-2 admission from inspected impact, before any justified override."""
+    levels = {check["level"] for check in decision["risk_checks"].values()}
+    if "high" in levels:
+        return "strict"
+    if "medium" in levels:
+        return "standard"
+    return "light" if all(decision["light_eligibility"].values()) else "standard"
+
+
+def _impact_policy_errors(profile, decision):
+    errors = []
+    checks = decision.get("risk_checks")
+    valid = isinstance(checks, dict) and set(checks) == PROFILE_RISK_CHECKS
+    if not valid:
+        errors.append("policy 2 risk_checks must contain exactly: " + ", ".join(sorted(PROFILE_RISK_CHECKS)))
+    if isinstance(checks, dict):
+        for name, check in checks.items():
+            if not isinstance(check, dict) or check.get("level") not in ("low", "medium", "high"):
+                errors.append("risk check %s requires level low, medium or high; investigate unknown impact" % name)
+                valid = False
+                continue
+            if check["level"] == "low":
+                if (set(check) - {"level", "evidence"}
+                        or ("evidence" in check and not nonempty_strings(check["evidence"]))):
+                    errors.append("low risk check %s uses shared decision evidence or non-empty evidence" % name)
+                    valid = False
+            elif (set(check) != {"level", "impact", "controls", "evidence"}
+                  or any(not isinstance(check.get(key), str) or not check[key].strip()
+                         for key in ("impact", "controls"))
+                  or not nonempty_strings(check.get("evidence"))):
+                errors.append("%s risk check %s requires impact, controls and source evidence" % (check["level"], name))
+                valid = False
+    eligible = decision.get("light_eligibility")
+    if (not isinstance(eligible, dict) or set(eligible) != LIGHT_ELIGIBILITY
+            or any(type(value) is not bool for value in eligible.values())):
+        errors.append("policy 2 requires all light_eligibility checks as explicit booleans")
+        valid = False
+    override = decision.get("profile_override")
+    if "profile_override" in decision and (
+            not isinstance(override, dict) or set(override) != {"reason", "evidence"}
+            or not isinstance(override.get("reason"), str) or not override["reason"].strip()
+            or not nonempty_strings(override.get("evidence"))):
+        errors.append("profile_override requires a specific reason and source evidence")
+    if valid:
+        minimum = minimum_execution_profile(decision)
+        ranks = {"light": 0, "standard": 1, "strict": 2}
+        if ranks[profile] < ranks[minimum]:
+            errors.append("inspected impact requires at least %s" % minimum)
+        elif ranks[profile] > ranks[minimum] and not override:
+            errors.append("choosing above minimum %s requires profile_override reason and evidence" % minimum)
+    return errors
+
+
 def profile_decision_errors(profile, decision):
-    """Fail closed: every fixed risk check includes a boolean and source evidence."""
+    """Validate admission under the recorded policy; never reinterpret historical decisions."""
     errors = []
     if not isinstance(profile, str) or profile not in PROFILE_FLOWS:
         return ["execution_profile must be light, standard or strict"]
@@ -149,6 +211,12 @@ def profile_decision_errors(profile, decision):
         errors.append("profile_decision.rationale must be a non-empty string")
     if not nonempty_strings(decision.get("evidence")):
         errors.append("profile_decision.evidence must contain source references")
+    try:
+        policy_version = decision_policy_version(decision)
+    except ValueError as error:
+        return errors + [str(error)]
+    if policy_version == 2:
+        return errors + _impact_policy_errors(profile, decision)
     checks = decision.get("risk_checks")
     if not isinstance(checks, dict) or set(checks) != PROFILE_RISK_CHECKS:
         errors.append("profile_decision.risk_checks must contain exactly: " + ", ".join(sorted(PROFILE_RISK_CHECKS)))
@@ -191,6 +259,20 @@ def resolve_execution_path(events, work_item=None, schema_version=1):
     errors = profile_decision_errors(profile, work_item.get("profile_decision"))
     if errors:
         raise ValueError("; ".join(errors))
+    policy_version = decision_policy_version(work_item["profile_decision"])
+    for event in events:
+        if not isinstance(event, dict):
+            raise ValueError("v2 event must be an object")
+        decisions = [(event.get("execution_profile"), event["profile_decision"])] if "profile_decision" in event else []
+        upgrade = event.get("profile_upgrade")
+        if isinstance(upgrade, dict) and "decision" in upgrade:
+            decisions.append((event.get("execution_profile"), upgrade["decision"]))
+        for event_profile, item in decisions:
+            if decision_policy_version(item) != policy_version:
+                raise ValueError("profile decision policy_version cannot change within a work item")
+            errors = profile_decision_errors(event_profile, item)
+            if errors:
+                raise ValueError("; ".join(errors))
     special = is_status_only(events, work_item) or is_standalone_script(events, work_item)
     flow = list(FLOW_STANDALONE_SCRIPT if is_standalone_script(events, work_item) else
                 FLOW_STATUS_ONLY if is_status_only(events, work_item) else PROFILE_FLOWS[profile])

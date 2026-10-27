@@ -10,8 +10,6 @@ This document defines the Git workflow standards for projects using the `git-wor
 <type>(<scope>): <subject>
 
 [optional body]
-
-Co-Authored-By: AI Agent
 ```
 
 ### Rules
@@ -27,28 +25,20 @@ Co-Authored-By: AI Agent
    - Optional, only for complex changes
    - ≤ 72 characters per line
    - Max 3 lines
-5. **AI Author Tag**: Required for commits generated using `git-workflow` skill
-   - Format: `Co-Authored-By: AI Agent`
 
 ### Examples
 
 ```
 # Good examples
 feat(auth): add OAuth2 login support
-
-Co-Authored-By: AI Agent
 ```
 
 ```
 fix(login): fix null password bypass vulnerability
-
-Co-Authored-By: AI Agent
 ```
 
 ```
 refactor(auth): extract auth logic into separate module
-
-Co-Authored-By: AI Agent
 ```
 
 ```
@@ -181,42 +171,7 @@ or
 | `feat/OAuth2_Login`                                         | ❌ Use hyphens, not underscores or camelCase |
 | `feat/very-long-branch-name-that-exceeds-thirty-characters` | ❌ Too long                                  |
 
-## 6. AI Author Tagging
-
-### Rule
-
-Commits generated using `git-workflow` skill must add:
-
-```
-Co-Authored-By: AI Agent
-```
-
-### Requirements
-
-1. **Placement**: Add after commit message body (or after subject if no body)
-2. **Format**: Exactly `Co-Authored-By: AI Agent` (case-sensitive)
-3. **Body length**: If body exists, must be ≤ 72 characters/line and max 3 lines
-
-### Examples
-
-```
-# With only subject
-feat(auth): add OAuth2 login support
-
-Co-Authored-By: AI Agent
-```
-
-```
-# With subject and body
-feat(auth): add OAuth2 login support
-
-Add OAuth2 login with Google and Facebook support.
-Includes token refresh and user info fetching.
-
-Co-Authored-By: AI Agent
-```
-
-## 7. Pull/Merge Request
+## 6. Pull/Merge Request
 
 ### Title
 
@@ -266,7 +221,7 @@ Users need to login with their Google or Facebook accounts for better UX.
 Closes #123
 ```
 
-## 8. Best Practices
+## 7. Best Practices
 
 ### Do's
 
@@ -304,7 +259,7 @@ Closes #123
    - Delete unused code
    - Use version control for history
 
-## 9. Troubleshooting
+## 8. Troubleshooting
 
 ### Common Issues
 
@@ -312,7 +267,6 @@ Closes #123
 | ----------------------- | ------------------------------------------------------------------------- |
 | Commit message too long | Shorten subject or move details to body (max 3 lines)                     |
 | Merge conflicts         | Use `/git-workflow pull` to auto-rebase, resolve conflicts manually           |
-| Forgot to add AI tag    | Amend commit: `git commit --amend -m "..." -m "Co-Authored-By: AI Agent"` |
 | Wrong branch name       | Rename: `git branch -m <new-name>`, update remote                         |
 | Accidental push of WIP  | Revert commit or force push to own branch (not main)                      |
 

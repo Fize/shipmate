@@ -19,8 +19,9 @@ not a phase the agent needs to branch on.
 Tool-agnostic: Python 3.9+ standard library only, no runtime dependency.
 
 Ledger input schema: references/ledger-format.md; provide a ledger JSON path when validating.
-New ledgers use root schema_version:2 and work_item.execution_profile; both validation commands
-enforce the shared profile/evidence contract. No-version and version 1 retain legacy validation.
+New ledgers use root schema_version:2 and profile_decision.policy_version:2. Both validation
+commands enforce the shared versioned admission and profile/evidence contract selected by
+execution_profile. No-version and version 1 retain legacy validation.
 
 Usage:
   python3 validate_workflow.py check-ledger <ledger.json>   validate a workflow trace

@@ -3,7 +3,7 @@ name: git-workflow
 description: >-
   Git workflow covering branch management, normalized commits, remote sync,
   with staged operation flows. Supports git commit, push, pull, branch,
-  smart commit splitting, AI author tagging, safe branch operations. Use for
+  smart commit splitting and safe branch operations. Use for
   git operations such as commit, push, pull, and branch management, or when
   scenario-standards reaches implementation or DevOps. Triggers include
   `/git-workflow`, git 工作流, commit, 提交, push, 推送, pull, 拉取, branch,
@@ -11,7 +11,7 @@ description: >-
 allowed-tools: Bash(git:*)
 metadata:
   author: shipmate
-  version: "1.0.0"
+  version: "2.0.0"
   openclaw:
     emoji: "🌿"
     requires:
@@ -144,68 +144,7 @@ AI:  Syncing with remote...
   - Chinese: ≤ 25 characters
 - Body is optional, only added for complex changes (≤ 72 chars/line, max 3 lines)
 
-#### 4.2 AI Author Tagging (MANDATORY)
-
-**Every commit created using this skill MUST include `Co-Authored-By: AI Agent` in the commit message body.** This is non-negotiable.
-
-**Step-by-Step**:
-
-1. **Before commit**:
-
-   ```
-   Commit message format:
-   <type>(<scope>): <subject>
-
-   [optional short body - max 3 lines]
-
-   Co-Authored-By: AI Agent
-   ```
-
-2. **Create commit**:
-
-   ```bash
-   git commit -m "<type>(<scope>): <subject>
-
-   [optional body]
-
-   Co-Authored-By: AI Agent"
-   ```
-
-3. **After commit - VERIFY**:
-
-   ```bash
-   git log -1 --pretty=full
-   # CHECK: "Co-Authored-By: AI Agent" must be present
-   ```
-
-4. **If tag is missing - FIX IMMEDIATELY**:
-
-   ```bash
-   git commit --amend -m "<original message>
-
-   Co-Authored-By: AI Agent"
-   ```
-
-**Example (Correct)**:
-
-```
-feat(auth): add OAuth2 login support
-
-Co-Authored-By: AI Agent
-```
-
-**Example (With body)**:
-
-```
-feat(auth): add OAuth2 login support
-
-Add OAuth2 login with Google and Facebook support.
-Includes token refresh and user info fetching.
-
-Co-Authored-By: AI Agent
-```
-
-#### 4.3 Commit Types
+#### 4.2 Commit Types
 
 | Type       | Description             | Example                                                   |
 | ---------- | ----------------------- | --------------------------------------------------------- |
@@ -336,11 +275,9 @@ AI:  Analyzing staged changes...
 
      [1/2] Creating commit: feat(auth): add OAuth2 login support
      ✅ Commit created: abc123
-     ✅ AI author tag added and verified
 
      [2/2] Creating commit: docs(auth): update auth module documentation
      ✅ Commit created: def456
-     ✅ AI author tag added and verified
 
      ✅ All commits created successfully
 ```
@@ -374,18 +311,6 @@ AI:  Fetching from remote...
 
      ✅ Local branch updated successfully
 ```
-
----
-
-## FINAL VALIDATION CHECKLIST (MUST Complete Before Finishing)
-
-**BEFORE you mark ANY task as completed, you MUST verify:**
-
-- [ ] **EVERY commit created has `Co-Authored-By: AI Agent` tag** (see §4.2 for procedure)
-- [ ] I have run `git log --pretty=full` to verify the tag is present
-- [ ] If any commit is missing the tag, I have amended it
-
-**If you cannot check ALL boxes above, YOU ARE NOT DONE.**
 
 ---
 

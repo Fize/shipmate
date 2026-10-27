@@ -8,7 +8,7 @@ description: >-
   planning, explanation or repository questions without an implementation task.
 metadata:
   author: shipmate
-  version: "2.0.0"
+  version: "2.1.2"
   openclaw:
     emoji: "🧭"
     requires:
@@ -22,7 +22,8 @@ metadata:
 
 Inspect the relevant code, call paths, existing checks and acceptance criteria before editing.
 Then choose the shortest path that satisfies the actual risk and verification needs. New ledgers
-use **root `schema_version: 2`** and `work_item.execution_profile`. No-version and explicit v1
+use **root `schema_version: 2`**, `work_item.execution_profile`, and
+`profile_decision.policy_version: 2`. No-version and explicit v1
 ledgers retain their original tier, role and validation protocol; never silently migrate or
 reinterpret them as light. Legacy `routing.tier` is informational in v2 and cannot select gates.
 
@@ -32,12 +33,25 @@ verify. A local bug fix can use `light` with TDD. Selecting Direct does not impl
 
 | Profile | Admission | Required path | Mandatory subagents |
 |---|---|---|---|
-| `light` | Clear acceptance, inspected bounded impact, direct verification, reversible; every risk check explicitly false with evidence | investigate → implement → verify → diff-check → validate | none; main agent executes directly |
-| `standard` | Ordinary bounded work without strict risk triggers; default when light admission is not established | investigate → implement → verify → diff-check → independent review → validate | one `independent-reviewer` with `general` lens |
-| `strict` | Any critical risk present, or critical uncertainty remains after inspection | investigate → implement → verify → diff-check → evaluate → parallel review → judge → final-evaluate → validate | implementer, completion-evaluator, self-reviewer, independent security and correctness reviewers, review-judge; fixer on failure |
+| `light` | All incremental risks low; clear acceptance, bounded impact, direct verification and rollback | investigate → implement → verify → diff-check → validate | none; main agent executes directly |
+| `standard` | Bounded medium impact or a non-critical verification gap needing independent review | investigate → implement → verify → diff-check → independent review → validate | one `independent-reviewer` with `general` lens |
+| `strict` | Material high impact to authority, integrity, recovery or important external operations; unresolved critical impact after inspection | investigate → implement → verify → diff-check → evaluate → parallel review → judge → final-evaluate → validate | implementer, completion-evaluator, self-reviewer, independent security and correctness reviewers, review-judge; fixer on failure |
 
-Read [execution-profiles.md](references/execution-profiles.md) for the fixed risk/admission
-checks, upgrades, fix loops and evidence rules. Missing evidence is not a false risk check.
+Select the lowest sufficient profile after investigation: all low + eligible → light; any
+medium → at least standard; any high → strict. Domain involvement (async code, an API, sensitive
+content) alone does not select strict. Choosing above the minimum requires a specific
+`profile_override` reason and evidence. Do not select strict simply because it feels safer.
+
+For permission, containment, sensitive-data or destructive-operation changes, apply
+[authority-boundaries.md](references/authority-boundaries.md) before deciding standard versus
+strict. Compare effective authority before/after, then trace failure consequences to an actual
+independent enforcement/recovery boundary. Unchanged configuration and passing tests alone do
+not prove that a changed sole guard's failure is contained.
+
+Read [execution-profiles.md](references/execution-profiles.md) for impact boundaries, the compact
+policy-2 decision format, legacy policy compatibility, upgrades and evidence rules. Missing
+investigation cannot be treated as low risk. A work item's decision policy is fixed at creation.
+Use roughly 6:3:1 as an observational target across tasks, never a quota that weakens risk ratings.
 File count, line count, a test request or a Markdown extension alone never select the profile.
 Behavior-changing Skill/AGENTS/CI edits require the same risk investigation as code.
 
@@ -60,6 +74,19 @@ claim a review ran. A v2 record still requires a valid profile decision. No-chan
    Record an inapplicable technical checklist item with its concrete reason.
 6. Keep one writer unless file sets are proven disjoint. Read-only strict reviewers may run in
    parallel without seeing peer reports; only the judge receives all raw reports.
+
+## Verification proportional to the change
+
+Light removes review roles, not failure-path verification. Before recording `verify: pass`,
+identify the changed behavior's success path and the relevant failure/recovery or cleanup path.
+Use a few concrete observations in existing test/command evidence; a separate report is not
+required. For async state, request ownership, retries or cancellation, read
+[verification.md](references/verification.md) and verify that invalidating stale work also leaves
+the current task usable after rejection, retry or disposal. A green happy-path test is not enough.
+
+If a bounded verification gap remains, record `direct_verification: false`, explain it and select
+at least standard for an independent general review. Unknown critical consequences require strict
+or further investigation. Review does not turn an untested behavior into a verified claim.
 
 ## Subskill routing
 

@@ -84,6 +84,8 @@ def summarize(path, project):
         completed = first_t(lambda ev: ev.get("to") == "done")
 
     progress = derive_step_progress(events, wi, ledger.get("schema_version", 1))
+    decision = wi.get("profile_decision")
+    decision = decision if isinstance(decision, dict) else {}
     routing = wi.get("routing")
     change_class = wi.get("change_class")
     status_only = is_status_only(events, wi)
@@ -111,6 +113,12 @@ def summarize(path, project):
         "progress_error": progress.get("error"),
         "schema_version": ledger.get("schema_version", 1),
         "execution_profile": wi.get("execution_profile") if ledger.get("schema_version") == 2 else None,
+        "initial_execution_profile": events[0].get("execution_profile")
+                                     if events and ledger.get("schema_version") == 2 else None,
+        "profile_policy_version": decision.get("policy_version", 1)
+                                  if ledger.get("schema_version") == 2 else None,
+        "profile_reason": decision.get("rationale")
+                          if ledger.get("schema_version") == 2 else None,
         "change_revision": wi.get("change_revision") if ledger.get("schema_version") == 2 else None,
         "profile_upgrades": [ev["profile_upgrade"] for ev in events if "profile_upgrade" in ev]
                             if ledger.get("schema_version") == 2 else [],
