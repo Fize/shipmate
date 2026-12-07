@@ -9,9 +9,12 @@ description: >-
 allowed-tools: Read, Edit, Bash, Glob, Grep, WebFetch
 metadata:
   author: shipmate
-  version: "1.1.0"
+  version: "1.2.0"
   openclaw:
     emoji: "⚡"
+    requires:
+      bins:
+        - python3
 ---
 
 # Coding Tactics
@@ -124,6 +127,25 @@ After completing the method:
 
 - If called from `scenario-standards`: return to the `scenario-standards` scenario flow at the point where `/coding-tactics` was invoked. Report what was done and what the next step in the scenario is.
 - If called directly by user: output a summary (what was implemented, test results, files modified) and ask if there's a next step.
+
+---
+
+## Data recording
+
+Use this skill's `scripts/shipmate_record.py` (every Shipmate skill ships an identical copy). Records join the active work item when `SHIPMATE_WORK_ITEM` (or `--wi`) is set and otherwise go to the project's standalone log under `${XDG_DATA_HOME:-~/.local/share}/workflow-orchestrator/`. The script collects facts itself (time, git state, exit codes, hashes); you supply only the typed judgment fields, and unknown fields are refused. Never write records by hand. If the data directory is not writable the command exits 4: report it, do not redirect `XDG_DATA_HOME`.
+
+```bash
+python3 scripts/shipmate_record.py note method --data '{"method":"tdd","checkpoints":["red","green","refactor"],"selected_by":"auto"}'
+python3 scripts/shipmate_record.py run --expect fail -- <test command>   # TDD red: the new test must fail first
+python3 scripts/shipmate_record.py run --expect pass -- <test command>   # green
+python3 scripts/shipmate_record.py derive tdd                            # counts red runs and whether red preceded green
+```
+
+Record `method` after Step 0 (it is the coding-tactics handoff in a strict workflow; in a
+light/standard work item `wf.py decide --method` is enough and `derive tdd` falls back to it).
+`run` exits with the command's own code, so a met `--expect fail` run still exits non-zero. Run the
+method's test commands through `run` so their exit codes, durations and output are recorded;
+use `--step verify` when the run is the work item's verification.
 
 ---
 

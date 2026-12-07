@@ -8,7 +8,10 @@ reports.
 
 Usage:
   python3 index_workflow.py
-  python3 index_workflow.py <project-dir>  # explicit single-project scan
+  python3 index_workflow.py <project-dir>  # single-project scan, printed to stdout
+
+A single-project scan never overwrites the global tasks.json (it would drop
+every other project's history).
 """
 
 import json
@@ -20,6 +23,7 @@ import _workflow_paths
 from _workflow_steps import derive_step_progress, is_status_only, is_standalone_script
 
 TERMINALS = ("done", "escalated")
+VERSIONED = (2, 3)
 
 
 def _parse_date(s):
@@ -72,8 +76,9 @@ def summarize(path, project):
 
     def first_t(pred):
         for ev in events:
-            if pred(ev) and isinstance(ev.get("t"), (int, float)):
-                return ev["t"]
+            stamp = ev.get("t", ev.get("ts"))
+            if pred(ev) and isinstance(stamp, (int, float)):
+                return stamp
         return None
 
     started = wi.get("started_at")
@@ -84,6 +89,7 @@ def summarize(path, project):
         completed = first_t(lambda ev: ev.get("to") == "done")
 
     progress = derive_step_progress(events, wi, ledger.get("schema_version", 1))
+    versioned = ledger.get("schema_version") in VERSIONED
     decision = wi.get("profile_decision")
     decision = decision if isinstance(decision, dict) else {}
     routing = wi.get("routing")
@@ -112,16 +118,16 @@ def summarize(path, project):
         "steps": progress["steps"],
         "progress_error": progress.get("error"),
         "schema_version": ledger.get("schema_version", 1),
-        "execution_profile": wi.get("execution_profile") if ledger.get("schema_version") == 2 else None,
+        "execution_profile": wi.get("execution_profile") if versioned else None,
         "initial_execution_profile": events[0].get("execution_profile")
-                                     if events and ledger.get("schema_version") == 2 else None,
+                                     if events and versioned else None,
         "profile_policy_version": decision.get("policy_version", 1)
-                                  if ledger.get("schema_version") == 2 else None,
+                                  if versioned else None,
         "profile_reason": decision.get("rationale")
-                          if ledger.get("schema_version") == 2 else None,
-        "change_revision": wi.get("change_revision") if ledger.get("schema_version") == 2 else None,
+                          if versioned else None,
+        "change_revision": wi.get("change_revision") if versioned else None,
         "profile_upgrades": [ev["profile_upgrade"] for ev in events if "profile_upgrade" in ev]
-                            if ledger.get("schema_version") == 2 else [],
+                            if versioned else [],
         "events": events,
         "event_count": len(events),
         "started_at": started,
@@ -133,6 +139,7 @@ def summarize(path, project):
         "standalone_script": wi.get("standalone_script") if standalone_script else None,
         "routing": routing_summary,
         "qa_report": wi.get("qa_report") or ledger.get("qa_report"),
+        "facts": wi.get("facts") if ledger.get("schema_version") == 3 else None,
         "updated_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(os.path.getmtime(path))),
     }
 
@@ -175,10 +182,11 @@ def build_index(project_paths=None, date_from=None, date_to=None):
 
 def main(argv):
     if argv:
-        project_paths = [os.path.abspath(argv[0])]
-    else:
-        project_paths = None
-    index = build_index(project_paths)
+        index = build_index([os.path.abspath(argv[0])])
+        json.dump(index, sys.stdout, ensure_ascii=False, indent=2)
+        sys.stdout.write("\n")
+        return 0
+    index = build_index()
     root = _workflow_paths.workflow_dir()
     os.makedirs(root, exist_ok=True)
     out_path = os.path.join(root, "tasks.json")

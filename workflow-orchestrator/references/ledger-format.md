@@ -1,8 +1,10 @@
 # Ledger Format (Workflow Ledger JSON)
 
-The workflow ledger is the **single source of truth** for a work item's lifecycle. The coding
-agent records every state transition as an event in the ledger; the scripts in `../scripts/`
-read it to validate, visualize, and render reports. This document is the authoritative schema.
+The workflow ledger describes a work item's lifecycle. For new work (schema v3) the **record log**
+`<work-item>.events.jsonl` is the source of truth: only `../scripts/wf.py` and the skills'
+`shipmate_record.py` copies write it, and the ledger JSON is derived from it by
+`_workflow_ledger.py`. Agents never write either file. Schema v2/v1 ledgers were hand-recorded
+and remain readable and validatable. This document is the authoritative schema.
 
 - Supply a ledger JSON path to the validation scripts when checking a workflow run.
 - The state machine this format encodes: [`workflow-state-machine.md`](workflow-state-machine.md)
@@ -17,13 +19,18 @@ Ledgers are stored **system-level, out of the project tree** (they are process r
 deliverables), organized as one directory per project:
 
 ```
-${XDG_DATA_HOME:-$HOME/.local/share}/dev-workflow/
-├── tasks.json                 global structured task index
-├── tasks.html                 global aggregated report
-├── <project-name>/            readable project directory, no hash
-│   └── <work-item-id>.json    one ledger per task (agent-recorded state machine)
+${XDG_DATA_HOME:-$HOME/.local/share}/workflow-orchestrator/   (legacy name: dev-workflow/, used when only it exists)
+├── tasks.json                       global structured task index
+├── tasks.html                       global aggregated report
+├── <project-name>/                  readable project directory, no hash
+│   ├── <work-item-id>.events.jsonl  v3 record log (append-only, hash-chained, script-written)
+│   ├── <work-item-id>.json          ledger: derived from the log (v3) or hand-recorded (v1/v2)
+│   ├── skill-records-YYYY-MM.jsonl  skill records made outside any work item
+│   └── logs/                        full command output and collected role reports
 └── ...
 ```
+
+The data directory must be writable; the scripts exit 4 instead of falling back elsewhere.
 
 - `<project-name>` is the basename of the project root — the nearest `git rev-parse
   --show-toplevel`, falling back to the current working directory for non-git projects.
@@ -45,9 +52,64 @@ How the scripts use this layout:
 
 ---
 
-## Schema version 2 (new work)
+## Schema version 3 (new work, script-produced)
 
-New ledgers put `"schema_version": 2` **only at the root** beside `work_item` and `events`,
+### Record log
+
+Each line of `<work-item>.events.jsonl` is one canonical JSON record (sorted keys, no spaces):
+
+| Field | Meaning |
+|---|---|
+| `seq` | 1-based position; must be contiguous |
+| `prev` | sha256 of the previous line (`""` for the first) — any edit, insertion or removal breaks the chain |
+| `v`, `type`, `ts` | record format version, record type, Unix time set by the script |
+| `skill`, `skill_version`, `producer` | which skill copy and script wrote it |
+| `work_item` | work item id (null in standalone skill logs) |
+| `git` | `{head, branch, base, files, insertions, deletions, diff_hash}` measured by the script; `diff_hash` hashes the content of every file that differs from the work item's base, so it identifies the tree independent of commits |
+| `data` | type-specific payload (below) |
+
+| Type | Written by | `data` (facts are script-collected; *judgment* fields are typed and validated) |
+|---|---|---|
+| `start` | `wf.py start` | title, kind, change_class, base commit, project, repo_id, dirty_at_start |
+| `decision` | `wf.py decide` | profile, *decision* (validated policy-2 object), *routing flags*, investigate evidence, facts: evidence refs resolvable in the repo, risk levels, computed minimum profile |
+| `upgrade` | `wf.py upgrade` | from, to, *reason*, *evidence*, *decision* |
+| `step` | `wf.py step` | step, evidence snapshot `{revision, outcome, actor, references}` (+ review/judge fields), facts; implement/fix/status-record/script-record also store the file→sha256 snapshot and `diff_hash` |
+| `run` | `run` (either script) | command, exit_code, expect, met, timed_out, duration_s, full log path + sha256, output tail, tree_changed |
+| `attach` | `attach` | files with size, sha256, mtime |
+| `dispatch` | `wf.py dispatch` | role, lens, mode, revision, diff_hash |
+| `return` | `wf.py collect` | stored report path + sha256, parsed contract fields, outcome, `outcome_source` (`report` or recorded fallback `flag`), stale, latency |
+| `transition` | `wf.py transition/finish` | from, to, reason, explicit, reviewers, needs_user_decision, consumed step records |
+| `note` | a skill's `shipmate_record.py note` | `{kind, fields}`: scope / hypothesis / fix-result (scenario-standards), method (coding-tactics), qa-strategy (qa-suite), decision (architecture-principles) |
+| `derived` | `shipmate_record.py derive` | scope (declared vs changed files) or tdd (red-before-green) |
+| `qa-report` | `qa-suite/scripts/qa_collect.py` | gate verdict, counts by type, severity breakdown, report path + sha256 |
+| `commits` | `shipmate_record.py commits` | per commit: conventional format, type, scope, subject length vs limit, body, trailers, diff size |
+| `doc` | first-principles `shipmate_record.py doc` | template sections present/missing, prediction rows, meta leaks |
+| `rejected` | any script | the refused command and its errors (refusals are data) |
+
+`python3 shipmate_record.py kinds` prints the note field types. Full field list:
+[`docs/data-dictionary.md`](../../docs/data-dictionary.md).
+
+### Derived ledger
+
+`<work-item>.json` is rebuilt after every record. Its events have exactly the v2 event shape
+(below) and are checked by the same profile, evidence, transition and budget rules, with two
+differences: evidence `references` are record ids (`rec:<seq>`), and strict `verify` evidence may
+be attributed to `main` because the commands are executed and recorded by the script. Events
+also carry `record` (source seq) and `ts`.
+
+`work_item` adds: `state`, `pending_steps` (recorded but not yet attached to a transition),
+`routing` derived from notes (`sources` points at the note records; `used` = skills that recorded
+a handoff note), `changed_files` from the latest snapshot, `qa_report`, `facts` (counts of
+records, runs, failures, rejections, dispatches/returns by role, outcome fallbacks, fix rounds,
+revisions, elapsed time, diff size, scope/tdd/commit facts) and `provenance`
+`{log_file, records, last_hash, producer}`.
+
+`check-ledger`/`check-coverage` on a v3 ledger first verify the log's hash chain and that
+rebuilding from the log yields exactly the given ledger; any hand edit fails validation.
+
+## Schema version 2 (hand-recorded, legacy)
+
+V2 ledgers put `"schema_version": 2` **only at the root** beside `work_item` and `events`,
 and `"policy_version": 2` inside every `profile_decision`. Schema version defines the event/gate
 format; decision policy version defines risk admission. The policy version stays fixed throughout
 a work item. Absent/explicit policy 1 preserves the original boolean-risk admission; do not migrate
@@ -359,6 +421,9 @@ Full rationale: `severity-and-gates.md` §4.
 ---
 
 ## Writing a valid ledger (agent guidance)
+
+For schema v3, do not write the ledger: use `wf.py` (see SKILL.md, Recording). The rules below
+are what `wf.py` enforces for you and what hand-recorded v1/v2 ledgers had to follow.
 
 - Record every transition, in order. Do not skip states — a fan-out that leads to a fix round
   must show `active -> reviewing -> needs_fix -> reviewing -> done`, not a shortcut.

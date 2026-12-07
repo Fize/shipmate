@@ -16,7 +16,7 @@ description: >
   "健壮性", "跑测试", "执行测试".
 metadata:
   author: shipmate
-  version: "1.0.0"
+  version: "2.0.0"
   openclaw:
     emoji: "🛡️"
     requires:
@@ -219,12 +219,24 @@ Load `references/e2e-test-execution.md`. This step:
 
 **Activate after**: Test execution (Step 9 and/or Step 10) completes, before final delivery.
 
-QA enforces its own quality gate using the deterministic validation script:
+The QA report is generated from the runners' own output; never write its counts by hand.
+Write the plan (your judgment: planned tests with type, category and severity-if-failing, the
+coverage matrix, recommendations), run the tests with a machine-readable reporter (JUnit XML or
+`go test -json`), then collect:
+
 ```bash
-python3 scripts/validate_qa_gate.py check <qa_report.json> [--json]
+python3 scripts/qa_collect.py --plan qa_plan.json --junit results.xml [--go-json go.json] \
+    --out qa_report.json --markdown qa_report.md
+python3 scripts/validate_qa_gate.py check qa_report.json [--json]   # re-check; exit codes below
 ```
 
-The script evaluates 4 deterministic criteria:
+`qa_collect.py` matches planned tests to runner results (planned-but-missing tests count as not
+executed; unplanned results are listed), takes failure messages and `[[ATTACHMENT|path]]`
+screenshots from the runner output, computes the gate verdict, exits with the gate's exit code
+and records a `qa-report` record. `validate_qa_gate.py` treats a report without the collector's
+`generated_by` provenance, or with inconsistent counts, as `MALFORMED` (exit 3).
+
+The gate evaluates 4 deterministic criteria:
 1. **Planning Integrity**: Coverage matrix is complete; no unassessed empty cells without explicit reason.
 2. **Execution Completeness**: 100% of planned tests executed (`planned == executed`). Zero dropped tests.
 3. **P0/P1 Defect Gate**: Zero unresolved P0/P1 failures.
@@ -244,6 +256,18 @@ The script evaluates 4 deterministic criteria:
     QA outputs the structured JSON report with `gate_verdict: "BLOCKED"` and failure details. **`workflow-orchestrator`'s meta-orchestrator (judge/evaluator) autonomously decides** whether this truly blocks the task (dispatching `fixer` into `needs_fix`) or can be waived/skipped based on tier, scope boundary, and risk profile.
 
 The gate verdict is embedded at the top of the final QA Report.
+
+## Data recording
+
+Use this skill's `scripts/shipmate_record.py` (every Shipmate skill ships an identical copy). Records join the active work item when `SHIPMATE_WORK_ITEM` (or `--wi`) is set and otherwise go to the project's standalone log under `${XDG_DATA_HOME:-~/.local/share}/workflow-orchestrator/`. The script collects facts itself (time, git state, exit codes, hashes); you supply only the typed judgment fields, and unknown fields are refused. Never write records by hand. If the data directory is not writable the command exits 4: report it, do not redirect `XDG_DATA_HOME`.
+
+```bash
+python3 scripts/shipmate_record.py note qa-strategy --data '{"language":"python","platform":"backend","maturity":"partial","test_types":["unit","integration"],"frameworks":["pytest"],"verify_commands":["pytest -q"],"gaps":[]}'
+python3 scripts/shipmate_record.py run --step verify -- pytest -q --junitxml=results.xml
+```
+
+Record `qa-strategy` once the strategy is settled (it is the qa-suite handoff in a strict
+workflow); run test commands through `run`; produce the report with `qa_collect.py` (Step 11).
 
 ## Integration with Other Skills
 

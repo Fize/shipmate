@@ -33,7 +33,8 @@ orchestrator must re-dispatch or escalate:
    - the runtime identity placeholder `{AGENT_NAME}` is missing, empty, or inconsistent with the
      dispatched role, lens, or judge mode.
    Standalone test/debug scripts classified as `L1-standalone-script` do not dispatch a subagent;
-record the script path, actual command, exit code, outcome, and sanitized result in the ledger.
+run the script through `wf.py run` and record it with `wf.py step script-record --run SEQ`; the
+script captures the command, exit code and output, you supply the path, outcome and result.
 Only after promotion to `L3` may the normal role pipeline be dispatched.
 
 Runtime identity: the orchestrator MUST assign a short, readable runtime name to every dispatch.
@@ -96,6 +97,19 @@ resolve(role):
 ```
 
 Each resolution should record sanitized `role`, `source`, candidate/runtime identifier, probe, adapter, outcome, and failure reason into the optional `work_item.agent_resolution` ledger field; this does not replace evaluator, judge, `step`, or ledger validation gates.
+
+## Recording dispatches (schema v3)
+
+Every dispatch is recorded with the script, never in prose: `wf.py dispatch --role ROLE [--lens L]
+[--mode A|B]` before running the role, and `wf.py collect --dispatch N --report FILE` with the
+role's raw output afterwards. `collect` stores the report, hashes it and parses the role's Output
+Contract below (implementer: terminating JSON block; evaluator/judge: JSON; reviewers: P0–P3
+sections and Final Recommendation; fixer: disposition table). Step outcomes are computed from the
+parsed fields, so a role output that breaks its contract is refused rather than interpreted; ask
+the role to re-emit it. `collect --outcome` exists only as a recorded fallback and is counted in
+the work item's facts. A report collected on a different tree than its dispatch is marked stale
+and cannot serve as evidence. In schema v3 the dispatch/return records are the role-resolution
+record; `work_item.agent_resolution` is not written.
 
 ## Role Catalog
 

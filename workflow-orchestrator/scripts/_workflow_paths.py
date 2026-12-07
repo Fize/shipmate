@@ -2,11 +2,14 @@
 
 Data layout (system-level, no project hash):
 
-    ${XDG_DATA_HOME:-$HOME/.local/share}/dev-workflow/
+    ${XDG_DATA_HOME:-$HOME/.local/share}/workflow-orchestrator/   (legacy: dev-workflow/)
     ├── tasks.json                 global structured task index
     ├── tasks.html                 global aggregated report
     ├── <project-name>/            one directory per project
-    │   └── <work-item-id>.json    one ledger per task
+    │   ├── <work-item-id>.events.jsonl  append-only, hash-chained record log (written by scripts)
+    │   ├── <work-item-id>.json    ledger derived from the log (schema v3), or a legacy v1/v2 ledger
+    │   ├── skill-records-YYYY-MM.jsonl  records made by skills outside a work item
+    │   └── logs/                  full command output and collected role reports
     └── ...
 
 Project names are the basename of the nearest git root (or current directory
@@ -16,6 +19,8 @@ if two projects have the same directory name, they share a project bucket.
 
 import os
 import subprocess
+
+import shipmate_record
 
 
 def _git_root():
@@ -54,12 +59,11 @@ def data_home():
 
 
 def workflow_dir():
-    """Global workflow data directory containing all project buckets."""
-    base = os.path.join(data_home(), "workflow-orchestrator")
-    legacy = os.path.join(data_home(), "dev-workflow")
-    if not os.path.exists(base) and os.path.exists(legacy):
-        return legacy
-    return base
+    """Global workflow data directory containing all project buckets.
+
+    Delegates to the shared recorder so every skill writes to the same root.
+    """
+    return shipmate_record.data_root()
 
 
 def project_dir(name=None):

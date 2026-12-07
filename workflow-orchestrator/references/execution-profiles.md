@@ -1,12 +1,14 @@
-# Execution profiles (schema v2)
+# Execution profiles (schema v2 and v3)
 
-The ledger root owns `schema_version: 2`. `work_item.execution_profile` is its only gate selector.
+The ledger root owns `schema_version: 2` (hand-recorded) or `3` (script-produced by `wf.py`;
+same rules, see [ledger-format.md](ledger-format.md)). `work_item.execution_profile` is its only
+gate selector.
 The root version is passed explicitly into the shared resolver; profile-like fields in v1 never
 change its legacy path. Unknown versions, profiles, checks or missing evidence fail validation.
 
 ## Admission and impact policy (new work)
 
-New schema-v2 ledgers set `profile_decision.policy_version: 2`. Inspect the actual diff,
+New work (schema v3 via `wf.py decide`, or hand-recorded v2) sets `profile_decision.policy_version: 2`. Inspect the actual diff,
 callers, failure impact and relevant checks before deciding. Select the lowest sufficient
 profile. A risk domain being involved is not itself high impact. Missing investigation is
 not evidence of low impact; investigate first. Clarify material missing requirements before

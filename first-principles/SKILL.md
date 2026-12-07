@@ -3,7 +3,7 @@ name: first-principles
 description: 'Systematically learn, study, or analyze any subject from first principles and produce a structured learning document the user can read and review. Use when the user wants to understand, study, onboard to, or reverse-engineer something — not just get a surface-level explanation. Triggers include: "learn/study/understand X", "explain X from first principles", "analyze X systematically", "help me understand this codebase/library/tech", "onboard me to X", "reverse-engineer how X works", "break down X to the fundamentals". Chinese triggers: "第一性原理", "探究本质", "逆向分析", "系统学习", "怎么实现的", "底层原理". Applies to ANY domain: source code / open-source libraries, technical concepts & theories, business models & systems, skills & crafts, organizational or product designs.'
 metadata:
   author: shipmate
-  version: "1.0.0"
+  version: "1.1.0"
   openclaw:
     emoji: "🧠"
     requires:
@@ -175,5 +175,8 @@ conversation.
 
 - `references/document-template.md` — the exact section structure for the output
   learning document. **Load before writing the final doc.**
+- `scripts/shipmate_record.py doc <path>` — run after writing the final document. It records
+  the document's structural facts (template sections present/missing, prediction-table rows,
+  leaked process terms, size, hash). Use this skill's `scripts/shipmate_record.py` (every Shipmate skill ships an identical copy). Records join the active work item when `SHIPMATE_WORK_ITEM` (or `--wi`) is set and otherwise go to the project's standalone log under `${XDG_DATA_HOME:-~/.local/share}/workflow-orchestrator/`. The script collects facts itself (time, git state, exit codes, hashes); you supply only the typed judgment fields, and unknown fields are refused. Never write records by hand. If the data directory is not writable the command exits 4: report it, do not redirect `XDG_DATA_HOME`.
 - `scripts/scaffold_doc.py` — writes an empty template skeleton to a path so the
   document starts from a consistent structure.

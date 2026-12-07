@@ -88,6 +88,9 @@ active ──► reviewing ──┬─► done
 ```
 Every delivery artifact maintains a local JSON audit ledger recording machine-visible subskill routing (`work_item.routing`), independent multi-lens reviews (Security, Correctness, Architecture, Tests, Performance), and comprehensive evidence chains.
 
+### Script-Produced, Quantifiable Data
+Agents never hand-write records. Every skill ships the same [`shipmate_record.py`](workflow-orchestrator/scripts/shipmate_record.py); `workflow-orchestrator/scripts/wf.py` records work items and `qa-suite/scripts/qa_collect.py` builds QA reports from runner output. Scripts measure the facts (git tree state, exit codes, durations, hashes, parsed role outputs) into append-only, hash-chained logs; agents supply only typed, validated judgments. Ledgers (schema v3) are derived from those logs and fail validation if edited. See the [data dictionary](docs/data-dictionary.md).
+
 ### 2. Deterministic Quality Gates & Decoupled Decisions
 `qa-suite` replaces conversational prompt guidelines with deterministic exit codes via [`validate_qa_gate.py`](qa-suite/scripts/validate_qa_gate.py):
 - **Planning Integrity**: 100% of feature-category intersections must be assessed; skipped items require documented rationale.
@@ -134,7 +137,21 @@ python3 qa-suite/scripts/validate_qa_gate.py self-check
 python3 qa-suite/scripts/validate_qa_gate.py check <qa_report.json>
 ```
 
-### 4. First-Principles Document Scaffolder
+### 4. Workflow Recorder & Skill Data
+```bash
+# Record a work item (prints the id to export as SHIPMATE_WORK_ITEM)
+python3 workflow-orchestrator/scripts/wf.py start --title "Fix login timeout" --kind bug-fix
+python3 workflow-orchestrator/scripts/wf.py status
+
+# Any skill: run and record a command, or record a typed handoff note
+python3 coding-tactics/scripts/shipmate_record.py run --expect pass -- pytest -q
+python3 scenario-standards/scripts/shipmate_record.py kinds
+
+# Build a QA report from runner output (computes the gate verdict)
+python3 qa-suite/scripts/qa_collect.py --plan qa_plan.json --junit results.xml --out qa_report.json
+```
+
+### 5. First-Principles Document Scaffolder
 ```bash
 # Generate a standard 5-stage first-principles mental model document
 python3 first-principles/scripts/scaffold_doc.py "Async Rust Runtime"

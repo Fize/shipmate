@@ -8,7 +8,7 @@ description: >-
   planning, explanation or repository questions without an implementation task.
 metadata:
   author: shipmate
-  version: "2.1.2"
+  version: "3.0.0"
   openclaw:
     emoji: "🧭"
     requires:
@@ -21,11 +21,12 @@ metadata:
 ## Choose the execution profile
 
 Inspect the relevant code, call paths, existing checks and acceptance criteria before editing.
-Then choose the shortest path that satisfies the actual risk and verification needs. New ledgers
-use **root `schema_version: 2`**, `work_item.execution_profile`, and
-`profile_decision.policy_version: 2`. No-version and explicit v1
-ledgers retain their original tier, role and validation protocol; never silently migrate or
-reinterpret them as light. Legacy `routing.tier` is informational in v2 and cannot select gates.
+Then choose the shortest path that satisfies the actual risk and verification needs. New work
+items are recorded only through `scripts/wf.py` (see Recording below), which derives a
+**root `schema_version: 3`** ledger with `work_item.execution_profile` and
+`profile_decision.policy_version: 2`. Existing v2, explicit v1 and no-version ledgers retain
+their original protocol; never silently migrate or reinterpret them as light. Legacy
+`routing.tier` is informational and cannot select gates.
 
 Keep three decisions separate: `scenario` determines applicable technical concerns,
 `execution_profile` determines steps and roles, and `method` determines how to implement and
@@ -125,19 +126,66 @@ or unresolved opinions needing adjudication require an upgrade to strict. In str
 owns findings and fix acceptance. Preserve review-fix budget 3, execution retries 3, and consecutive
 autonomous answer/fix budgets 2. An upgrade must not reset those counters.
 
+## Recording (script-only)
+
+Never write or edit ledger JSON. `scripts/wf.py` is the only writer: it appends hash-chained
+records to `<work-item>.events.jsonl`, collects the facts itself (git tree state, command exit
+codes and durations, report hashes, parsed role outputs) and rebuilds `<work-item>.json` after
+every change. Requests that would create an invalid ledger are refused and kept as `rejected`
+records. `S=workflow-orchestrator/scripts` below.
+
+```bash
+python3 $S/wf.py start --title "..." --kind feature        # prints the id; export SHIPMATE_WORK_ITEM=<id>
+python3 $S/wf.py decide --profile light --decision @$TMPDIR/decision.json --scenario bug-fix --phase backend --method tdd
+python3 $S/wf.py run --expect fail -- <test command>            # TDD only: the new test fails first
+# edit files, then:
+python3 $S/wf.py step implement                              # snapshots the changed files, advances the revision
+python3 $S/wf.py run --step verify -- <test command>         # executes and records exit code/output
+python3 $S/wf.py step verify                                 # outcome computed from the recorded runs
+python3 $S/wf.py step diff-check --outcome pass              # your judgment; diff facts are added by the script
+python3 $S/wf.py finish                                      # adds validate, runs full validation, ends done
+```
+
+- standard: after diff-check, `transition --to reviewing`; `dispatch --role independent-reviewer
+  --lens general` → run the reviewer → `collect --dispatch N --report FILE` → `step review
+  --dispatch N` → `finish`. P0/P1 → `transition --to needs_fix`, fix, `step fix`, verify,
+  diff-check, `transition --to reviewing`, fresh dispatch of the same reviewer.
+- strict: every role output enters through `dispatch` + `collect`; the evidence steps
+  (`implement`, `evaluate`, `review`, `judge`, `fix`, `rejudge`, `final-evaluate`) take
+  `--dispatch N`, and their outcomes are parsed from the role's output contract. An unparseable
+  report is refused; `collect --outcome` is a recorded fallback, not the normal path.
+- Subskills record their handoffs with their own `scripts/shipmate_record.py note` (scope,
+  method, qa-strategy, decision); routing and handoffs are derived from those notes.
+- Evidence is current only for the tree it was recorded on. Editing files after verify or a
+  review makes later steps refuse until `step implement`/`step fix` records the new revision.
+- `--kind` is a free label for the task list; use the scenario spelling (`bug-fix`, `feature`,
+  `refactor`, ...). `decide` records the `investigate` step; there is no separate command.
+- Keep helper inputs (`decision.json`, saved role reports) outside the repository, e.g. under
+  `$TMPDIR`: every file in the working tree counts as part of the measured change.
+- Decision `evidence` entries are source references such as `path/to/file.py:42`; the script
+  records how many resolve to existing files.
+- `run` exits with the command's own code (a met `--expect fail` still exits non-zero) and prints
+  `met=` on stderr. `--step verify` marks runs that `step verify` evaluates.
+- Save a dispatched role's final reply verbatim to a file and pass it to `collect --report`.
+- `wf.py status` shows completed, pending and remaining steps, validation errors and the facts.
+- Data lives under `${XDG_DATA_HOME:-~/.local/share}/workflow-orchestrator/`, or the legacy
+  `dev-workflow/` when only that exists. If it is not writable the scripts exit 4; never redirect
+  `XDG_DATA_HOME`.
+
 ## Evidence and completion
 
-Keep an append-only event history. Every mutation advances `change_revision`; current verification
+`wf.py` keeps the append-only history. Every mutation advances `change_revision`; current verification
 and review evidence must identify that revision. Upgrades only move light → standard → strict
 (or light → strict), with reason, source evidence and a new risk decision. Keep valid existing work;
 strict implementers may explicitly inspect/adopt it without claiming they originally wrote it.
 After relevant edits, repeat affected checks and review gates. Earlier reports remain history and
-cannot prove the new diff passed. Never rebuild the ledger to erase a failure or downgrade.
+cannot prove the new diff passed. A ledger that differs from what the scripts build from its
+intact record log fails validation.
 
 The shared resolver in `scripts/_workflow_steps.py` determines required steps, evidence, transitions,
 roles and subskills for validation and progress. Omitted profile steps are `skipped` with a reason,
 never `done`. The schema and examples are in [ledger-format.md](references/ledger-format.md).
-Before declaring completion, both commands must exit 0:
+`wf.py finish` refuses until the ledger is complete and valid. Both commands must also exit 0:
 
 ```bash
 python3 workflow-orchestrator/scripts/validate_workflow.py check-ledger <ledger.json>

@@ -91,6 +91,20 @@ PROFILE_EVIDENCE_ACTORS = {
         "final-evaluate": ("completion-evaluator",), "validate": ("main",),
     },
 }
+# Schema v3 records are produced by scripts: verification commands are executed
+# and recorded by shipmate_record.py on behalf of whoever ran them, so strict
+# verify evidence may be attributed to the orchestrating main agent as well.
+PROFILE_EVIDENCE_ACTORS_V3 = {
+    profile: dict(actors, verify=tuple(sorted(set(actors["verify"]) | {"main"})))
+    for profile, actors in PROFILE_EVIDENCE_ACTORS.items()
+}
+VERSIONED_SCHEMAS = (2, 3)
+
+
+def evidence_actors(schema_version):
+    return PROFILE_EVIDENCE_ACTORS_V3 if schema_version == 3 else PROFILE_EVIDENCE_ACTORS
+
+
 PROFILE_TRANSITIONS = {
     "active->active", "active->reviewing", "active->done", "active->escalated",
     "reviewing->needs_fix", "reviewing->done", "reviewing->escalated",
@@ -102,7 +116,7 @@ def nonempty_strings(value):
     return isinstance(value, list) and bool(value) and all(isinstance(x, str) and x.strip() for x in value)
 
 
-def v2_event_steps(ev):
+def v2_event_steps(ev, schema_version=2):
     """Read explicit v2 metadata, never infer executed gates from state edges."""
     if not isinstance(ev, dict):
         raise ValueError("v2 event must be an object")
@@ -128,7 +142,7 @@ def v2_event_steps(ev):
     for step in named:
         snapshot = snapshots[step]
         actors = (("main",) if step in ("script-record", "status-record") else
-                  PROFILE_EVIDENCE_ACTORS.get(ev.get("execution_profile"), {}).get(step, ()))
+                  evidence_actors(schema_version).get(ev.get("execution_profile"), {}).get(step, ()))
         if (not isinstance(snapshot, dict) or type(snapshot.get("revision")) is not int
                 or snapshot["revision"] != ev.get("change_revision")
                 or snapshot.get("outcome") not in ("pass", "fail")
@@ -247,8 +261,8 @@ def resolve_execution_path(events, work_item=None, schema_version=1):
         return {"profile": None, "required_steps": list(flow), "required_evidence": [],
                 "allowed_transitions": set(PROFILE_TRANSITIONS), "review_requirements": None,
                 "required_subskills": [], "evidence_actors": {}}
-    if schema_version != 2 or type(schema_version) is not int:
-        raise ValueError("schema_version must be integer 1 or 2")
+    if schema_version not in VERSIONED_SCHEMAS or type(schema_version) is not int:
+        raise ValueError("schema_version must be integer 1, 2 or 3")
     if "schema_version" in work_item:
         raise ValueError("schema_version belongs only at the ledger root")
     if not isinstance(work_item.get("routing", {}), dict):
@@ -290,11 +304,11 @@ def resolve_execution_path(events, work_item=None, schema_version=1):
               if profile == "strict" and has_code_change(events) else [])
     if work_item.get("routing", {}).get("architecture_required") is True:
         skills.append("architecture-principles")
-    actors = ({step: ("main",) for step in flow} if special else PROFILE_EVIDENCE_ACTORS[profile])
+    actors = ({step: ("main",) for step in flow} if special else evidence_actors(schema_version)[profile])
     current_required = list(flow)
     # A strict fix is accepted by current re-adjudication and final evaluation.
     # Earlier reviews remain history, never current evidence for the edited diff.
-    fixes = [i for i, ev in enumerate(events) if "fix" in v2_event_steps(ev)
+    fixes = [i for i, ev in enumerate(events) if "fix" in v2_event_steps(ev, schema_version)
              and ev.get("change_revision") == work_item.get("change_revision")]
     if fixes and not special:
         current_required = ["fix" if s == "implement" else s for s in current_required]
@@ -414,6 +428,12 @@ def event_step(ev):
     return steps[0] if steps else None
 
 
+def _step_reader(schema_version):
+    if schema_version in VERSIONED_SCHEMAS:
+        return lambda ev: v2_event_steps(ev, schema_version)
+    return event_steps
+
+
 def flow_for(events, work_item=None, schema_version=1):
     """Return the ordered step list applicable to this work item's flow."""
     return resolve_execution_path(events, work_item, schema_version)["required_steps"]
@@ -423,7 +443,7 @@ def ordered_steps(events, work_item=None, schema_version=1):
     """Applicable flow, with `fix`/`rejudge` spliced in when the ledger actually
     went through a needs_fix round."""
     base = flow_for(events, work_item, schema_version)
-    read_steps = v2_event_steps if schema_version == 2 else event_steps
+    read_steps = _step_reader(schema_version)
     saw_fix = any("fix" in read_steps(ev) for ev in events)
     saw_rejudge = any("rejudge" in read_steps(ev) for ev in events)
     out = []
@@ -433,7 +453,7 @@ def ordered_steps(events, work_item=None, schema_version=1):
             out.append("fix")
         if s == "judge" and saw_rejudge:
             out.append("rejudge")
-        if s == "review" and saw_fix and schema_version == 2 and work_item.get("execution_profile") == "standard":
+        if s == "review" and saw_fix and schema_version in VERSIONED_SCHEMAS and work_item.get("execution_profile") == "standard":
             out.append("fix")
     return out
 
@@ -452,7 +472,7 @@ def derive_step_progress(events, work_item=None, schema_version=1):
     try:
         # Only v1 may infer steps. V2 errors stay visible instead of fabricating
         # completed investigation/review gates from their surrounding states.
-        read_steps = v2_event_steps if schema_version == 2 else event_steps
+        read_steps = _step_reader(schema_version)
         seen = []
         for ev in events:
             for s in read_steps(ev):
@@ -461,7 +481,7 @@ def derive_step_progress(events, work_item=None, schema_version=1):
         flow = ordered_steps(events, work_item, schema_version)
     except ValueError as error:
         return {"current_step": None, "completed": [], "steps": [], "error": str(error)}
-    if schema_version == 2:
+    if schema_version in VERSIONED_SCHEMAS:
         revision = (work_item or {}).get("change_revision")
         contract = resolve_execution_path(events, work_item, schema_version)
         flow = contract["step_sequence"]
@@ -470,7 +490,7 @@ def derive_step_progress(events, work_item=None, schema_version=1):
         for ev in events:
             if ev.get("to") == "reviewing":
                 reviewers = ev.get("reviewers")
-            for step in v2_event_steps(ev):
+            for step in v2_event_steps(ev, schema_version):
                 snapshot = ev["evidence"][step]
                 if (evidence_satisfies(step, snapshot, contract, revision, reviewers)
                         and all(prior in accepted for prior in contract["step_prerequisites"].get(step, []))):
@@ -487,7 +507,7 @@ def derive_step_progress(events, work_item=None, schema_version=1):
             status = "done"
             completed.append(s)
         steps.append({"id": s, "label": STEP_LABELS.get(s, s), "status": status})
-    if schema_version == 2:
+    if schema_version in VERSIONED_SCHEMAS:
         steps.extend({"id": s, "label": STEP_LABELS.get(s, s), "status": "skipped",
                       "reason": "not applicable to selected execution profile and current revision"}
                      for s in STEPS if s not in flow)

@@ -19,9 +19,10 @@ not a phase the agent needs to branch on.
 Tool-agnostic: Python 3.9+ standard library only, no runtime dependency.
 
 Ledger input schema: references/ledger-format.md; provide a ledger JSON path when validating.
-New ledgers use root schema_version:2 and profile_decision.policy_version:2. Both validation
-commands enforce the shared versioned admission and profile/evidence contract selected by
-execution_profile. No-version and version 1 retain legacy validation.
+New work items are recorded by wf.py as root schema_version:3 ledgers derived from a hash-chained
+record log; validation verifies the chain, rebuilds the ledger from the log (any difference fails)
+and then applies the schema-v2 rules. Hand-recorded schema_version:2 ledgers use
+profile_decision.policy_version:2 and the same rules. No-version and version 1 retain legacy validation.
 
 Usage:
   python3 validate_workflow.py check-ledger <ledger.json>   validate a workflow trace
@@ -36,6 +37,7 @@ Exit codes:
 """
 
 import json
+import os
 import sys
 
 from _workflow_paths import default_ledger_path, project_ledger_hint
@@ -532,40 +534,58 @@ def _v2_routing_errors(work_item, contract, code_change):
     return errors
 
 
-def check_v2(ledger, coverage=False):
+def check_v2(ledger, coverage=False, schema_version=2):
     """Validate one versioned path, including the evidence coverage gate.
 
     Both CLI commands use this function: a ledger cannot pass state checks while
     missing profile evidence, or pass coverage with illegal transitions.
     """
+    errors, summary = v2_errors(ledger, partial=False, schema_version=schema_version)
+    if errors:
+        for error in errors:
+            sys.stderr.write("ERROR %s\n" % error)
+        return 1
+    print("%s %s profile=%s revision=%s state=%s" % (
+        "COVERAGE OK" if coverage else "VALID", ledger["work_item"].get("id", "<unknown>"), *summary))
+    return 0
+
+
+def v2_errors(ledger, partial=False, schema_version=2):
+    """Return (errors, (profile, revision, state)) for a schema v2/v3 ledger.
+
+    ``partial`` validates an in-progress prefix: every recorded event must be
+    legal, but terminal-only obligations (final state, mandatory steps, routing
+    handoffs and classification evidence) are deferred until the work item ends.
+    """
     errors = []
     wi, events = ledger.get("work_item"), ledger.get("events")
     if not isinstance(wi, dict) or not isinstance(events, list) or not events:
-        sys.stderr.write("ERROR v2 requires a work_item object and non-empty events array\n")
-        return 1
+        return ["v%d requires a work_item object and non-empty events array" % schema_version], None
     if any(not isinstance(ev, dict) for ev in events):
-        sys.stderr.write("ERROR every v2 event must be an object\n")
-        return 1
+        return ["every v%d event must be an object" % schema_version], None
     if not isinstance(wi.get("routing", {}), dict):
-        sys.stderr.write("ERROR work_item.routing must be an object\n")
-        return 1
+        return ["work_item.routing must be an object"], None
     try:
-        final_contract = resolve_execution_path(events, wi, 2)
+        final_contract = resolve_execution_path(events, wi, schema_version)
     except (ValueError, TypeError) as error:
-        sys.stderr.write("ERROR %s\n" % error)
-        return 1
+        return [str(error)], None
     code = has_code_change(events)
-    errors.extend(validate_change_class(wi, events))
+    # The code-class claim is proven by completion; an escalation may end before any change.
+    if not partial and events[-1].get("to") == "done":
+        errors.extend(validate_change_class(wi, events))
     # Classification paths retain their factual checks; old tiers never select
     # gates in v2, including these two specialized paths.
     classified = json.loads(json.dumps(wi))
-    if is_standalone_script(events, wi):
+    if partial:
+        pass
+    elif is_standalone_script(events, wi):
         classified.setdefault("routing", {})["tier"] = "L1-standalone-script"
         errors.extend(validate_standalone_script(classified, events))
-    if is_status_only(events, wi):
+    if not partial and is_status_only(events, wi):
         classified.setdefault("routing", {})["tier"] = "L1-status-only"
         errors.extend(validate_status_only(classified, events))
-    errors.extend(_v2_routing_errors(wi, final_contract, code))
+    if not partial:
+        errors.extend(_v2_routing_errors(wi, final_contract, code))
     revision = None
     profile = None
     decision = None
@@ -617,7 +637,7 @@ def check_v2(ledger, coverage=False):
         profile = ev_profile
         local_wi = dict(wi, execution_profile=profile, profile_decision=decision, change_revision=ev_rev)
         try:
-            contract = resolve_execution_path(events, local_wi, 2)
+            contract = resolve_execution_path(events, local_wi, schema_version)
         except (ValueError, TypeError) as error:
             errors.append(prefix + str(error))
             current, revision = to, ev_rev
@@ -788,25 +808,55 @@ def check_v2(ledger, coverage=False):
         errors.append("work_item.change_revision must match the final event revision")
     if requires_strict and profile != "strict":
         errors.append("conflicting/unresolved review findings require a strict profile upgrade")
-    if current not in TERMINALS:
+    if current not in TERMINALS and not partial:
         errors.append("ledger must end done or escalated")
     if current == "done":
         missing = set(final_contract["required_steps"]) - seen
         if missing:
             errors.append("missing mandatory steps: " + ", ".join(sorted(missing)))
+    return errors, (profile, revision, current)
+
+
+def v3_provenance_errors(ledger):
+    """A v3 ledger is valid only if it is exactly what the scripts build from an
+    intact record log; this is what makes hand-written or edited ledgers fail."""
+    import shipmate_record
+    import _workflow_ledger
+    provenance = (ledger.get("work_item") or {}).get("provenance")
+    if not isinstance(provenance, dict) or not isinstance(provenance.get("log_file"), str):
+        return ["v3 work_item.provenance.log_file is required"]
+    log_file = provenance["log_file"]
+    if not log_file.endswith(".events.jsonl") or not os.path.isfile(log_file):
+        return ["v3 record log not found: %s" % log_file]
+    errors = ["record log: %s" % problem for problem in shipmate_record.verify_chain(log_file)]
+    if errors:
+        return errors
+    try:
+        rebuilt = _workflow_ledger.build(log_file)
+    except Exception as error:  # a broken log is a validation failure, not a crash
+        return ["cannot rebuild ledger from %s: %s" % (log_file, error)]
+    if rebuilt != ledger:
+        differing = sorted(k for k in set(rebuilt) | set(ledger) if rebuilt.get(k) != ledger.get(k))
+        return ["ledger differs from the script-built ledger (%s); ledgers are derived views "
+                "and must not be edited - rebuild with wf.py ledger" % ", ".join(differing)]
+    return []
+
+
+def check_v3(ledger, coverage=False):
+    errors = v3_provenance_errors(ledger)
     if errors:
         for error in errors:
             sys.stderr.write("ERROR %s\n" % error)
         return 1
-    print("%s %s profile=%s revision=%s state=%s" % (
-        "COVERAGE OK" if coverage else "VALID", wi.get("id", "<unknown>"), profile, revision, current))
-    return 0
+    return check_v2(ledger, coverage, schema_version=3)
 
 
 def check_ledger(ledger):
-    if "schema_version" in ledger and (type(ledger["schema_version"]) is not int or ledger["schema_version"] not in (1, 2)):
-        sys.stderr.write("ERROR schema_version must be integer 1 or 2\n")
+    if "schema_version" in ledger and (type(ledger["schema_version"]) is not int or ledger["schema_version"] not in (1, 2, 3)):
+        sys.stderr.write("ERROR schema_version must be integer 1, 2 or 3\n")
         return 1
+    if ledger.get("schema_version") == 3:
+        return check_v3(ledger)
     if ledger.get("schema_version") == 2:
         return check_v2(ledger)
     errors = []
@@ -988,9 +1038,11 @@ def check_coverage(ledger):
       1  one or more mandatory steps missing (workflow skipped a gate)
       2  ledger records no step fields at all (nothing to check)
     """
-    if "schema_version" in ledger and (type(ledger["schema_version"]) is not int or ledger["schema_version"] not in (1, 2)):
-        sys.stderr.write("ERROR schema_version must be integer 1 or 2\n")
+    if "schema_version" in ledger and (type(ledger["schema_version"]) is not int or ledger["schema_version"] not in (1, 2, 3)):
+        sys.stderr.write("ERROR schema_version must be integer 1, 2 or 3\n")
         return 1
+    if ledger.get("schema_version") == 3:
+        return check_v3(ledger, coverage=True)
     if ledger.get("schema_version") == 2:
         return check_v2(ledger, coverage=True)
     events = ledger.get("events") if isinstance(ledger.get("events"), list) else []

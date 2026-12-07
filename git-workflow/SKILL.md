@@ -8,14 +8,15 @@ description: >-
   scenario-standards reaches implementation or DevOps. Triggers include
   `/git-workflow`, git 工作流, commit, 提交, push, 推送, pull, 拉取, branch,
   分支, 暂存, staged, 拆分, split.
-allowed-tools: Bash(git:*)
+allowed-tools: Bash(git:*), Bash(python3:*)
 metadata:
   author: shipmate
-  version: "2.0.0"
+  version: "2.1.0"
   openclaw:
     emoji: "🌿"
     requires:
       bins:
+        - python3
         - git
 ---
 
@@ -311,6 +312,21 @@ AI:  Fetching from remote...
 
      ✅ Local branch updated successfully
 ```
+
+---
+
+## Data recording
+
+Use this skill's `scripts/shipmate_record.py` (every Shipmate skill ships an identical copy). Records join the active work item when `SHIPMATE_WORK_ITEM` (or `--wi`) is set and otherwise go to the project's standalone log under `${XDG_DATA_HOME:-~/.local/share}/workflow-orchestrator/`. The script collects facts itself (time, git state, exit codes, hashes); you supply only the typed judgment fields, and unknown fields are refused. Never write records by hand. If the data directory is not writable the command exits 4: report it, do not redirect `XDG_DATA_HOME`.
+
+```bash
+python3 scripts/shipmate_record.py commits --last 3          # after committing: facts for the commits just created
+python3 scripts/shipmate_record.py commits --since <base>    # or for a whole branch
+```
+
+The script records, per commit, whether the subject follows Conventional Commits, its type and
+scope, subject length against the limit (50, or 25 for CJK descriptions), body lines,
+`Co-Authored-By` trailers and the diff size. Record after every commit operation.
 
 ---
 

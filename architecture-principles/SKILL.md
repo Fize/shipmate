@@ -13,9 +13,12 @@ description: >-
   架构合理性、该不该用、选型、架构决策、值不值得、设计方案评估.
 metadata:
   author: shipmate
-  version: "1.0.0"
+  version: "1.1.0"
   openclaw:
     emoji: "🏛️"
+    requires:
+      bins:
+        - python3
 ---
 
 # Architecture Principles
@@ -188,13 +191,26 @@ When invoked internally by `workflow-orchestrator`, do not wait for a second con
 {
   "status": "complete|blocked",
   "decision": "",
-  "principles_applied": [],
+  "principles_applied": [1, 3],
+  "build_vs_buy": "self-developed|open-source|customized-open-source|not-applicable",
   "tradeoffs": [],
   "open_questions": []
 }
 ```
 
+`principles_applied` lists the numbers (1–11) of the principles above. Record the same object
+with the script so the decision is part of the data:
+
+```bash
+python3 scripts/shipmate_record.py note decision --data @decision.json
+```
+
 A `blocked` result MUST identify the missing or contradictory decision input in `open_questions`. Standalone invocation keeps the existing interactive output contract.
+
+## Data recording
+
+Use this skill's `scripts/shipmate_record.py` (every Shipmate skill ships an identical copy). Records join the active work item when `SHIPMATE_WORK_ITEM` (or `--wi`) is set and otherwise go to the project's standalone log under `${XDG_DATA_HOME:-~/.local/share}/workflow-orchestrator/`. The script collects facts itself (time, git state, exit codes, hashes); you supply only the typed judgment fields, and unknown fields are refused. Never write records by hand. If the data directory is not writable the command exits 4: report it, do not redirect `XDG_DATA_HOME`. Record every architecture decision (standalone or internal) with
+`note decision`; it is the architecture-principles handoff in a strict workflow.
 
 ## Output contract
 

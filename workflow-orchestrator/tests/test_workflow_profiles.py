@@ -288,7 +288,7 @@ class ProfilesTest(unittest.TestCase):
         self.run_check(ledger, 1)
 
     def test_malformed_version(self):
-        for version in (0, 3, True, "2", None):
+        for version in (0, 4, True, "2", None):
             ledger = fixture()
             ledger["schema_version"] = version
             self.run_check(ledger, 1)

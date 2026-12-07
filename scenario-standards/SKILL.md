@@ -11,9 +11,12 @@ description: >-
   Explicit override: @phase:requirement|architecture|backend|frontend|devops
 metadata:
   author: shipmate
-  version: "1.1.0"
+  version: "1.2.0"
   openclaw:
     emoji: "📋"
+    requires:
+      bins:
+        - python3
 ---
 
 # Scenario Standards Skill
@@ -255,6 +258,20 @@ Verification:      [repro command] → [expected result]
 - **Drive-by refactoring**: "While I'm here" refactoring during a bug fix or feature. Violates Surgical Changes. It introduces uncontrolled risk.
 - **No verification instructions**: Ending a task after writing code. Violates Goal-Driven. The user CANNOT confirm the fix works.
 - **Hardcoded env config**: Embedding config values or paths in code. It WILL break in deployment. ALWAYS use env vars.
+
+## Data recording
+
+Use this skill's `scripts/shipmate_record.py` (every Shipmate skill ships an identical copy). Records join the active work item when `SHIPMATE_WORK_ITEM` (or `--wi`) is set and otherwise go to the project's standalone log under `${XDG_DATA_HOME:-~/.local/share}/workflow-orchestrator/`. The script collects facts itself (time, git state, exit codes, hashes); you supply only the typed judgment fields, and unknown fields are refused. Never write records by hand. If the data directory is not writable the command exits 4: report it, do not redirect `XDG_DATA_HOME`.
+
+```bash
+python3 scripts/shipmate_record.py note scope --data '{"scenario":"bug-fix","phase":"backend","affected_files":["src/x.py"],"scope_boundary":["src/"],"acceptance_criteria":["..."],"non_goals":[]}'
+python3 scripts/shipmate_record.py note hypothesis --data '{"status":"open|confirmed|ruled_out","location":"src/x.py:42","summary":"..."}'   # bug fix, per hypothesis
+python3 scripts/shipmate_record.py note fix-result --data '{"status":"resolved","root_cause":"...","sibling_checked":3,"sibling_fixed":1,"regression_guard":"tests/test_x.py::test_y"}'
+python3 scripts/shipmate_record.py derive scope    # script compares declared affected_files with the files actually changed
+```
+
+Record `scope` once the scenario, phase and boundary are settled (it is the scenario-standards
+handoff in a strict workflow); record `fix-result` with the Scenario 3 output.
 
 ## Verification
 
