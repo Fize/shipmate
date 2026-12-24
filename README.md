@@ -37,7 +37,7 @@ graph TD
     end
 
     subgraph L7["Tools Layer"]
-        GW["🌿 git-workflow<br/>Smart commit splitting / conventional commits / safe sync"]
+        GC["🌿 git-commit<br/>Conventional commits / logical splitting / safe push"]
     end
 
     FP -.-> WO
@@ -45,7 +45,7 @@ graph TD
     SS --> AP
     SS --> QA
     SS --> CT
-    CT --> GW
+    CT --> GC
     QA -.->|optional plugin qa_report| WO
 ```
 
@@ -63,7 +63,7 @@ All skills reside directly at the root of the repository, featuring independent 
 | **[`architecture-principles`](architecture-principles/SKILL.md)** | Architecture | Apply 11 decision criteria (benefit-first, completeness over performance, etc.) and build-vs-buy frameworks. |
 | **[`qa-suite`](qa-suite/SKILL.md)** | Quality | Testing strategy, 8 boundary attack categories, failure path matrix, containerized integration, and deterministic gate scripts. |
 | **[`coding-tactics`](coding-tactics/SKILL.md)** | Tactics | Micro-level coding tactics; dynamically select and execute TDD, BDD, API-First, Security-First, or Direct mode. |
-| **[`git-workflow`](git-workflow/SKILL.md)** | Tools | Staged operation flows, smart staged change splitting and Conventional Commits. |
+| **[`git-commit`](git-commit/SKILL.md)** | Tools | Focused Conventional Commits, logical splitting, and safe push. |
 
 ## Versioning
 

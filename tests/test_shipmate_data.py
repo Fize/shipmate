@@ -15,7 +15,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SKILLS = ["workflow-orchestrator", "qa-suite", "scenario-standards", "coding-tactics",
-          "architecture-principles", "git-workflow", "first-principles"]
+          "architecture-principles", "git-commit", "first-principles"]
 
 
 def recorder(skill):
@@ -125,7 +125,7 @@ class RecorderTest(unittest.TestCase):
         box.git("commit", "-qam", "fix(core): handle empty input\n\nBody line.\n\nCo-Authored-By: A <a@b>")
         box.write("a.py", "x = 5\n")
         box.git("commit", "-qam", "updated stuff")
-        data = json.loads(box.call(recorder("git-workflow"), ["commits", "--last", "2"]).stdout)
+        data = json.loads(box.call(recorder("git-commit"), ["commits", "--last", "2"]).stdout)
         first, second = data["commits"]
         self.assertEqual((True, "fix", "core", 1), (first["conventional"], first["type"], first["scope"],
                                                     first["co_authored_by"]))
