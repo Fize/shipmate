@@ -3,7 +3,7 @@ name: first-principles
 description: 'Systematically learn, study, or analyze any subject from first principles and produce a structured learning document the user can read and review. Use when the user wants to understand, study, onboard to, or reverse-engineer something — not just get a surface-level explanation. Triggers include: "learn/study/understand X", "explain X from first principles", "analyze X systematically", "help me understand this codebase/library/tech", "onboard me to X", "reverse-engineer how X works", "break down X to the fundamentals". Chinese triggers: "第一性原理", "探究本质", "逆向分析", "系统学习", "怎么实现的", "底层原理". Applies to ANY domain: source code / open-source libraries, technical concepts & theories, business models & systems, skills & crafts, organizational or product designs.'
 metadata:
   author: shipmate
-  version: "1.1.0"
+  version: "1.1.1"
   openclaw:
     emoji: "🧠"
     requires:
@@ -11,172 +11,34 @@ metadata:
         - python3
 ---
 
-# First-Principles Learning
+# first-principles
 
-Turn any subject into a clear, verifiable mental model and a reusable learning
-document. The method refuses "it just is" authority and always asks "why can't it
-be otherwise?"
+Reduce a subject to irreducible facts, re-derive it, and emit a self-contained learning document. Always ask "why can't it be otherwise?"
 
----
+## Workflow
 
-## Why these five stages
+Run stages in order; load `references/document-template.md` before writing the final doc.
 
-First principles = reduce conclusions back to irreducible facts, then re-derive
-from those facts. The five stages map to:
+1. **Stage 0 — Goal inference (internal only)**: Silently infer learner intent, likely reader, and the one ultimate question. Never write "goal / target reader" meta lines into the output doc.
+2. **Stage 1 — Problem grounding**: Define the fundamental problem, prior approach, and pain point before the solution space (code: engineering pain; theory: phenomenon unexplained; business: JTBD; skill: target outcome and beginner traps).
+3. **Stage 2 — Atomic primitives**: Extract irreducible building blocks (code: minimal runnable path, early `git log`, core data structure/interface; theory: axioms; business: value-exchange/constraints; skill: atomic sub-actions). Give each a one-line essence.
+4. **Stage 3 — Reconstruction**: Reassemble primitives into the minimal mental model showing flow.
+   - Build a toy reproduction **only** for a small, concrete code primitive where reproduction cost ≪ confidence gained; compare against real source.
+   - Skip toy code for large systems, mature common-sense topics, or any non-code domain (replace with flow + everyday analogy).
+5. **Stage 4 — Derivation under constraints**: Table of `Decision | Alternative | Constraint type | Rationale`, separating *essential constraints* (physics, hardware, math, law) from *incidental decisions* (history, convention, taste).
+6. **Stage 5 — Validation by prediction**: Make 2–3 specific predictions, check against source/experiment/docs, and record `Prediction | Actual | What the gap means`. Return to Stages 2–4 on wrong predictions.
+7. **Stage 6 — Emit document**: Write using `references/document-template.md` (optionally scaffold via `scripts/scaffold_doc.py`).
 
-1. **Goal (reflect)** — Without a goal, research drifts. The goal is "what the
-   learner can *do or decide* after studying this". Inferred by the agent from
-   context; never asked of the user.
-2. **Problem origin** — Establish the problem space first; otherwise code and
-   solutions are anchorless symbols.
-3. **Atomic primitives** — Reduce to the axiom layer; this is the foundation for
-   all subsequent reasoning.
-4. **Reconstructed model** — Reassemble primitives into the minimal runnable
-   model; inability to build it = incomplete understanding.
-5. **Derivation under constraints + prediction validation** — Distinguish essential
-   constraints from incidental decisions; use prediction instead of memorization.
+## Rules
 
-Core discipline: refuse "it just is" authority; always ask "why can't it be
-otherwise?"
+- **Never fabricate**: Mark unknowns as open questions; clarify genuine blockers with ≤3 focused questions.
+- **Language**: Skill internals stay English; the output document matches the user's language.
+- **No meta leaks in the output doc**: Start straight at the title. Never mention methodology stage names, `SKILL`, "skipping reproduction", "non-code topic", "inferred goal", or how the skill chose a step.
+- **Structure over prose**: Prefer tables, lists, and diagrams; explain primitives in plain language + one everyday analogy before formal terms.
+- Match depth to the inferred Stage-0 goal.
 
----
+## Resources & Recording
 
-## Core workflow
-
-Run these stages in order. Capture findings into the output document as you go
-(see `references/document-template.md` for the section structure — load it before
-writing the final doc).
-
-### Stage 0 — Goal inference (reflect, don't ask)
-
-Do NOT ask the user. Instead, ask yourself:
-- What is the most common learner intent for this topic? (hands-on use /
-  technology comparison / secondary development / deep dive / teaching others)
-- Who is the most likely reader? (yourself, a colleague, a new onboarder)
-- What is the single "ultimate question" the learner should be able to answer?
-
-> This is **agent-internal calibration only** — it determines document depth and
-> entry angle. Do **not** surface "learning goal / target reader" meta lines in
-> the final document. The document starts at the title and goes straight into
-> the subject.
-
-### Stage 1 — Problem grounding
-
-Identify the **fundamental problem/need** the subject addresses. Scenario prompts:
-
-- **Code / library**: What engineering pain does it solve? How was it done before?
-  Where exactly was the pain?
-- **Concept / theory**: What phenomenon does it explain? Why was the old
-  explanation insufficient?
-- **Business / system**: What is the customer's Jobs-To-Be-Done (JTBD)? What
-  value did the old solution miss?
-- **Skill / craft**: What outcome must be produced? Where do beginners get stuck?
-
-Establish the "problem space" before the "solution space".
-
-### Stage 2 — Atomic primitives
-
-Find the irreducible building blocks / core abstraction. Where to look:
-
-- **Code / library**: Run the minimal use case + step through with a debugger;
-  read `git log`/`blame` to find the author's first few commits (often closer to
-  the essence than the current layered code); locate the core data structure /
-  interface / algorithm.
-- **Concept / theory**: Surface the axioms, definitions, and unprovable premises.
-- **Business / system**: Draw the value-exchange diagram; label key resources and
-  constraints.
-- **Skill / craft**: Break down to sub-actions that cannot be further divided.
-
-List each primitive with a one-line essence.
-
-### Stage 3 — Reconstruction (minimal mental model, scenario-conditional)
-
-Recompose primitives into a **minimal mental model**; show how data / value /
-logic flows. The "build a toy version" sub-step is **conditional**:
-
-- **Do reproduce a toy version ONLY when** the subject is a *small, concrete code
-  functional point* (a primitive / algorithm / single API's semantics) that you
-  can reproduce cheaply. Build only the core path. Then read the real source and
-  ask "what does it have that mine doesn't?" (often engineering, performance, or
-  security depth). Can't build it = don't truly understand.
-- **Skip reproduction when**: (1) the subject is a large program/system — model
-  it in your head or on a diagram; (2) it is mature community/common-sense
-  content (e.g. "HTTP is request-response") — no need to reinvent; (3) **ANY
-  non-code subject** (business / concept / skill) — replace code with "explain
-  the flow + one everyday analogy":
-  - Concept/theory: Derive a known conclusion from the primitives (able to derive
-    = understands).
-  - Business/system: Construct the minimal viable model and predict its response
-    to a given input; use an everyday analogy to explain the value exchange.
-  - Skill/craft: Describe the action sequence required to reach minimum
-    proficiency — do not write code.
-- Rule of thumb: only build a toy when *reproduction cost ≪ confidence gained*.
-
-### Stage 4 — Derivation under constraints
-
-For each major design choice ask: **why not the alternative?** Separate:
-- *Essential constraints* (physics, hardware, math, law, environment) — must hold;
-  record them.
-- *Incidental decisions* (history, convention, taste) — can be skimmed quickly.
-
-The gap between the two is where real engineering/design insight lives. Present in
-a table: Decision | Alternative | Constraint type | Rationale.
-
-### Stage 5 — Validation by prediction
-
-Produce 2–3 predictions under specific conditions, then cross-check against
-source code / experiment / reference material. Record:
-Prediction | Actual | What the gap means.
-Consistent correct predictions = genuine understanding; wrong predictions =
-cognitive blind spots → return to Stage 2–4.
-
-### Stage 6 — Emit the document
-
-Load `references/document-template.md` and write the learning document following
-its section structure. Use `scripts/scaffold_doc.py` to create the file skeleton,
-or write it directly. Keep it self-contained and readable without further
-conversation.
-
----
-
-## Operating rules
-
-- **Never fabricate.** If you don't know, say so and mark the gap as an open
-  question in the document. If you must clarify a genuine blocker, ask at most
-  3 focused questions and never repeat the same one.
-- **Match the user's language.** Write the output document in the same language
-  the user used in their request, or the language they explicitly asked for.
-  All internal skill files (SKILL.md, references/, scripts/) are English only;
-  only the final learning document adapts to the user's language.
-- **Lead with structure, not prose.** Tables, lists, and diagrams over paragraphs.
-- **Show the derivation, not just the conclusion.** The "why not otherwise" is the
-  point.
-- **Output document = learning content only.** Do NOT include meta filler: no
-  "inferred goal / reader" lines, no skill-internal judgment, no narration of how
-  the skill itself decided things. Those are the agent's private reasoning, not for
-  the reader. Start the doc at the title and go straight into the subject.
-  - **FORBIDDEN patterns — never appear in the output doc:** any mention of
-    methodology stage names, skill-internal labels (e.g. "Stage N", "SKILL",
-    "skipping reproduction because large codebase", "this is a non-code topic",
-    "can't build it = don't understand", "inferred goal"). Write the content
-    directly; never say *that* you skipped or adapted a step. WRONG: "(large
-    codebase — skipping toy version per methodology)". RIGHT: just write the
-    analogy/flow with no meta comment.
-- **Write for a non-expert.** Keep technical primitives as named terms, but explain
-  each with plain language + one everyday analogy so a zero-background reader
-  builds intuition. Explanation order: first "what it's like", then "what it is",
-  terms last. Fewer jargon dumps, more "why would you think this way".
-- Scope the depth to the inferred Stage-0 goal; don't over-build for a "just
-  explain" request.
-
----
-
-## Resources
-
-- `references/document-template.md` — the exact section structure for the output
-  learning document. **Load before writing the final doc.**
-- `scripts/shipmate_record.py doc <path>` — run after writing the final document. It records
-  the document's structural facts (template sections present/missing, prediction-table rows,
-  leaked process terms, size, hash). Use this skill's `scripts/shipmate_record.py` (every Shipmate skill ships an identical copy). Records join the active work item when `SHIPMATE_WORK_ITEM` (or `--wi`) is set and otherwise go to the project's standalone log under `${XDG_DATA_HOME:-~/.local/share}/workflow-orchestrator/`. The script collects facts itself (time, git state, exit codes, hashes); you supply only the typed judgment fields, and unknown fields are refused. Never write records by hand. If the data directory is not writable the command exits 4: report it, do not redirect `XDG_DATA_HOME`.
-- `scripts/scaffold_doc.py` — writes an empty template skeleton to a path so the
-  document starts from a consistent structure.
+- `references/document-template.md` — required output section structure.
+- `scripts/scaffold_doc.py` — creates an empty template skeleton.
+- `scripts/shipmate_record.py doc <path>` — run after writing the doc to record section coverage, prediction rows, leaked process terms, size, and hash (joins `SHIPMATE_WORK_ITEM`/`--wi` or standalone log; exit 4 if data dir unwritable—report, do not redirect `XDG_DATA_HOME`).
